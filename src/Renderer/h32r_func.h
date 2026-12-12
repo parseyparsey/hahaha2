@@ -235,7 +235,6 @@ namespace h32rf {
 
 	inline glm::mat4 getDirLightSpaceMatrix(float &nearP, float &farP,
 		const glm::mat4& view, float& wh,
-		std::vector<glm::vec4>& fCorners,
 		float& fov, glm::vec3& lightDir)
 	{
 		glm::mat4 proj = glm::perspective(glm::radians(fov), wh, nearP, farP);
@@ -244,10 +243,10 @@ namespace h32rf {
 
 		glm::vec3 center = glm::vec3(0.0f);
 
-		for (const glm::vec4 &v : fCorners)
+		for (const glm::vec4 &v : corners)
 			center += glm::vec3(v);
 
-		center /= fCorners.size();
+		center /= corners.size();
 
 		const glm::mat4 lightView =
 			glm::lookAt(center + lightDir, center, glm::vec3(0.0f, 1.0f, 0.0f));
@@ -259,7 +258,7 @@ namespace h32rf {
 		float minZ = std::numeric_limits<float>::max();
 		float maxZ = std::numeric_limits<float>::lowest();
 
-		for (const auto &v : fCorners) {
+		for (const auto &v : corners) {
 			const auto trf = lightView * v;
 			minX = std::min(minX, trf.x);
 			maxX = std::max(maxX, trf.x);
@@ -286,23 +285,22 @@ namespace h32rf {
 		return lightProjection * lightView;
 	}
 
-	inline std::vector<glm::mat4>getLightSpaceMatrices(
+	inline std::vector<glm::mat4>getDirLightSpaceMatrices(
 						  float &nearP, float &farP, std::vector<float> &shadowCascadeLevels,
-						  const glm::mat4 &view, float &wh,
-						  std::vector<glm::vec4> &fCorners, float &fov,
+						  const glm::mat4 &view, float &wh, float &fov,
 						  glm::vec3 &lightDir) 
 	{
 		std::vector<glm::mat4> ret;
 		for (size_t i = 0; i < shadowCascadeLevels.size() + 1; ++i) {
 			if (i == 0) {
 				ret.push_back(getDirLightSpaceMatrix(nearP, shadowCascadeLevels[i], 
-					view, wh, fCorners, fov, lightDir));
+					view, wh, fov, lightDir));
 			} else if (i < shadowCascadeLevels.size()) {
 				ret.push_back(getDirLightSpaceMatrix(shadowCascadeLevels[i - 1], 
-					shadowCascadeLevels[i], view, wh, fCorners, fov, lightDir));
+					shadowCascadeLevels[i], view, wh, fov, lightDir));
 			} else {
 				ret.push_back(getDirLightSpaceMatrix(shadowCascadeLevels[i - 1],
-					farP, view, wh, fCorners, fov, lightDir));
+					farP, view, wh, fov, lightDir));
 			}
 		}
 		return ret;

@@ -7,6 +7,11 @@ out vec4 FragColor;
 #define BLINNPHONG 0
 #define PBR 1
 
+layout (std140, binding = 0) uniform LightSpaceMatrices
+{
+    mat4 lightSpaceMatrices[16];
+};
+
 struct Material{
     sampler2D texture_diffuse;
     sampler2D texture_specular;
@@ -111,12 +116,18 @@ uniform int shadingModel;
 uniform bool packedMR;
 uniform vec3 baseColor;
 
-float calcDirShadow(vec4 fragPosLightSpace, dirLight light);
+float calcDirShadow(Surface s, dirLight light);
 float calcSpotShadow(int i, vec3 fragPos, vec3 normal,vec3 lightDir);
 float CalcPointShadow(int i, vec3 fragPos, vec3 lightPos, vec3 normal);
 vec2 ParallaxMapping(vec2 uv, vec3 v);
 
 const float PI = 3.14159265359;
+
+uniform int dirShadowCascadeCount;
+uniform float farPlane;
+uniform float cascadePlaneDistances[4];
+uniform sampler2DArray dirShadowMapArray;
+uniform mat4 camViewMatrix;
 
 //PBR FUNCTIONS
 vec3 brdfPBR(Surface s, vec3 L, vec3 V, vec3 radiance);
@@ -207,7 +218,7 @@ vec3 shade(Surface s, vec3 V) {
     vec3 Lo = vec3(0.0), ambient = vec3(0.0);
 
     vec3 Ld = normalize(-dirlight.direction);
-    Lo += evalBRDF(s, Ld, V, dirlight.diffuse * (1.0 - calcDirShadow(fragPosLightSpace, dirlight)));
+    Lo += evalBRDF(s, Ld, V, dirlight.diffuse * (1.0 - calcDirShadow(s, dirlight)));
     ambient += dirlight.ambient * s.albedo;
 
     for (int i = 0; i < pl_num; i++) {
@@ -235,9 +246,9 @@ vec3 shade(Surface s, vec3 V) {
     return ambient * s.albedo * s.ao + Lo;
 }
 
-float calcDirShadow(vec4 fragPosLightSpace, dirLight light){
+float calcDirShadow(Surface s, dirLight light){
 
-    vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
+    /*vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
     projCoords = projCoords * 0.5 + 0.5;
     float closestDepth = texture(dirShadowMap, projCoords.xy).r;
     float currentDepth = projCoords.z;
@@ -261,6 +272,55 @@ float calcDirShadow(vec4 fragPosLightSpace, dirLight light){
 
     if (projCoords.z > 1.0)
         shadow = 0.0;
+
+    return shadow;*/
+
+    vec4 fragPosViewSpace = camViewMatrix * vec4(s.pos, 1.0);
+    float depthValue = abs(fragPosViewSpace.z);
+
+    int layer = -1;
+    for (int i = 0; i < dirShadowCascadeCount; i++) {
+        if (depthValue < cascadePlaneDistances[i]) {
+            layer = i;
+            break;
+        }
+    }
+    if (layer == -1) {
+        layer = dirShadowCascadeCount;
+    }
+
+    vec4 fragPosLightSpace = lightSpaceMatrices[layer] * vec4(s.pos, 1.0);
+    vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
+    projCoords = projCoords * 0.5 + 0.5;
+
+    float currentDepth = projCoords.z;
+    if (projCoords.z > 1.0)
+        return 0.0;
+    
+    vec3 normal = normalize(s.N);
+    vec3 lightDir = dirlight.direction;//normalize(-light.direction);
+    float bias = max(0.05 * (1.0 - dot(normal, lightDir)), 0.005);
+    const float biasModifier = 0.5;
+
+    if (layer == dirShadowCascadeCount) {
+        bias *= 1 / (farPlane * biasModifier);
+    }
+    else {
+        bias *= 1 / (cascadePlaneDistances[layer] * biasModifier);
+    }
+
+    float shadow = 0.0;
+    vec2 texelSize = 1.0 / vec2(textureSize(dirShadowMapArray, 0));
+
+    for (int x = -1; x <= 1; ++x)
+    {
+        for (int y = -1; y <= 1; ++y)
+        {
+            float pcfDepth = texture(dirShadowMapArray, vec3(projCoords.xy + vec2(x, y) * texelSize, layer)).r;
+            shadow += currentDepth - bias > pcfDepth ? 1.0 : 0.0;
+        }
+    }
+    shadow /= 9.0;
 
     return shadow;
 }

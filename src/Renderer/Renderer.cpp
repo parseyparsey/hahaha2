@@ -7,7 +7,7 @@ Renderer::Renderer(int width, int height) :
 	m_resolveFBO(width, height, {{GL_RGBA16F, GL_RGBA, GL_FLOAT}},
 				 DepthMode::Depth),
 	m_dirShadowDepthFBO(m_dirShadowMapSize, m_dirShadowMapSize, 
-		std::vector<AttachmentSpec>{}, DepthMode::DepthTexture),
+		std::vector<AttachmentSpec>{}, DepthMode::DepthArray),
 	m_brightFBO(width, height, {{GL_RGBA16F, GL_RGBA, GL_FLOAT}}),
 	m_pingpongFBO{
 		Framebuffer(width, height, {{GL_RGBA16F, GL_RGBA, GL_FLOAT}}),
@@ -21,6 +21,9 @@ Renderer::Renderer(int width, int height) :
 	m_postFXShader("shaders/h32_framebuffer.vs", "shaders/h32_framebuffer.fs"),
 	m_debugShader("shaders/h32_debugshader1.vs", "shaders/h32_debugshader21.fs"),
 	m_dirShadowDepthShader("shaders/h32_depth_shader.vs", "shaders/h32_depth_shader.fs"),
+	m_dirShadowDepthArrayShader("shaders/h32_depth_array_shader.vs",
+								"shaders/h32_depth_array_shader.fs",
+								"shaders/h32_depth_array_shader.gs"),
 	m_skyboxShader("shaders/h32_skybox.vs", "shaders/h32_skybox.fs"),
 	m_unlitShader("shaders/h32_unlit.vs", "shaders/h32_unlit.fs"),
 	m_fxaaShader("shaders/framebuffer.vs", "shaders/h32_fxaa.fs"),
@@ -30,7 +33,8 @@ Renderer::Renderer(int width, int height) :
 	initQuad();
 	h32rf::whiteTxt(m_whiteTex);
 
-	m_shadowCascadeLevels = h32rf::calculateCascadeSplits(0.1f, 250.0f, 4, 0.5f);
+	m_shadowCascadeLevels = h32rf::calculateCascadeSplits(0.1f, 250.0f, 
+		m_shadowCascadeNum, m_shadowCascadeBlendFactor);
 
 	for (int i = 0; i < MAX_SPOT_LIGHTS; i++)
 		m_spotShadowDepthFBO.emplace_back(m_spotShadowMapSize, m_spotShadowMapSize,
@@ -89,6 +93,18 @@ void Renderer::renderForward(Scene &scene) {
 	m_debugShader.setInt("dirShadowMap", TextureUnit::DirShadowMap);
 	m_debugShader.setMat4("LightSpaceMatrix", lightSpaceMatrix);
 	m_debugShader.setBool("blinn", true);
+
+	m_debugShader.setInt("dirShadowCascadeCount", m_shadowCascadeNum);
+	m_debugShader.setFloat("farPlane", cam.farPlane);
+
+	for (size_t i = 0; i < m_shadowCascadeNum; ++i) {
+		m_debugShader.setFloat("cascadePlaneDistances[" + std::to_string(i) + "]",
+						m_shadowCascadeLevels[i]);
+	}
+
+	m_debugShader.setInt("dirShadowMapArray", TextureUnit::DirShadowMapArray);
+	glActiveTexture(GL_TEXTURE0 + TextureUnit::DirShadowMapArray);
+	glBindTexture(GL_TEXTURE_2D_ARRAY, m_dirShadowDepthFBO.getDepthAttachment()); 
 
 	m_debugShader.setInt("normalMap", TextureUnit::NormalMap);
 	m_debugShader.setInt("parallaxDepthMap", TextureUnit::ParallaxMap);
@@ -336,8 +352,11 @@ void Renderer::drawQuad() {
 
 void Renderer::renderDirShadow(Scene &scene) {
 	auto &obj = scene.getDirLight();
+	auto &cam = scene.getCamera();
 
-	float near_plane = 1.0f, far_plane = 200.0f; // 7.5f;
+	float near_plane = 1.0f, far_plane = 250.0f;
+
+	/* 
 	glm::mat4 lightProjection =
 		glm::ortho(-100.0f, 100.0f, -100.0f, 100.0f, 1.0f, 300.0f);
 		//glm::ortho(-40.0f, 40.0f, -40.0f, 40.0f, near_plane, far_plane);
@@ -345,36 +364,40 @@ void Renderer::renderDirShadow(Scene &scene) {
 	glm::mat4 lightView = glm::lookAt(-lightDir * 20.0f, glm::vec3(0.0f),
 									  glm::vec3(0.0f, 1.0f, 0.0f));
 	lightSpaceMatrix = lightProjection * lightView;
+	*/
 
-	m_dirShadowDepthShader.use();
-	m_dirShadowDepthShader.setMat4("LightSpaceMatrix", lightSpaceMatrix);
+	float wh = m_width / m_height;
+
+	const std::vector<glm::mat4> lightMatrices =
+		h32rf::getDirLightSpaceMatrices(near_plane, far_plane, 
+			m_shadowCascadeLevels, cam.getViewMatrix(), 
+			wh, cam.fov, glm::normalize(obj.direction));
+
+	for (size_t i = 0; i < lightMatrices.size(); ++i)
+		m_dirLightSpaceMatricesUBO.set(lightMatrices[i], i * sizeof(glm::mat4));
+
+	m_dirShadowDepthArrayShader.use();
+	//m_dirShadowDepthArrayShader.setMat4("LightSpaceMatrix", lightSpaceMatrix);
+
+	m_dirShadowDepthFBO.bind();
 
 	glViewport(0, 0, m_dirShadowMapSize, m_dirShadowMapSize);
-	m_dirShadowDepthFBO.bind();
 	glClear(GL_DEPTH_BUFFER_BIT);
 	glEnable(GL_DEPTH_TEST);
+	glCullFace(GL_FRONT);
 
 	for (auto &obj : scene.getObjects()) {
 		if (!obj.active || !obj.mesh)
 			continue;
-		m_dirShadowDepthShader.setMat4("model", obj.getModelMatrix());
+		m_dirShadowDepthArrayShader.setMat4("model", obj.getModelMatrix());
 		obj.mesh->draw();
 	}
 
+	glCullFace(GL_BACK);
 	Framebuffer::bindDefault();
+
 	glViewport(0, 0, m_width, m_height);
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-	/*
-	static bool printed = false;
-	if (!printed) {
-		for (int r = 0; r < 4; r++)
-			std::cout << lightSpaceMatrix[0][r] << " " << lightSpaceMatrix[1][r]
-					  << " " << lightSpaceMatrix[2][r] << " "
-					  << lightSpaceMatrix[3][r] << "\n";
-		std::cout << "dir: " << obj.direction.x << " " << obj.direction.y << " "
-				  << obj.direction.z << "\n";
-		printed = true;
-	}*/
 }
 
 glm::mat4 Renderer::spotLightSpaceMatrix(SpotLight& sl) {

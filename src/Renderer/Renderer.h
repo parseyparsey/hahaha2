@@ -31,7 +31,7 @@ private:
 
 	int m_height, m_width;
 
-	static constexpr int m_dirShadowMapSize = 4096;
+	static constexpr int m_dirShadowMapSize = 2048;
 	static constexpr int m_pointShadowMapSize = 2048;
 	static constexpr int m_spotShadowMapSize = 2048;
 
@@ -49,8 +49,12 @@ private:
 	std::vector<Framebuffer> m_spotShadowDepthFBO;
 	std::vector<glm::mat4> m_spotLightSpaceMatrices;
 
+	//CSM-------
 	UniformBuffer m_dirLightSpaceMatricesUBO;
+	int m_shadowCascadeNum = 4;
+	float m_shadowCascadeBlendFactor = 0.5;
 	std::vector<float> m_shadowCascadeLevels;
+	//----------
 
 	Shader m_lightShader;
 	Shader m_brightPassShader;
@@ -58,6 +62,7 @@ private:
 	Shader m_postFXShader;
 	Shader m_debugShader;
 	Shader m_dirShadowDepthShader;
+	Shader m_dirShadowDepthArrayShader;
 	Shader m_pointShadowDepthShader;
 	Shader m_skyboxShader;
 	Shader m_unlitShader;
@@ -89,7 +94,8 @@ private:
 		NormalMap = 7,
 		ParallaxMap = 8,
 		SpotShadowBase = 9,
-		SkyboxMap = 13
+		SkyboxMap = 13,
+		DirShadowMapArray = 20
 	};
 
 	glm::mat4 lightSpaceMatrix;

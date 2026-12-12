@@ -59,6 +59,26 @@ void Framebuffer::create() {
 							   GL_TEXTURE_2D, m_depthTexture, 0);
 		glDrawBuffer(GL_NONE);
 		glReadBuffer(GL_NONE);
+	} else if (m_depthMode == DepthMode::DepthArray) {
+		glGenTextures(1, &m_depthTexture);
+		glBindTexture(GL_TEXTURE_2D_ARRAY, m_depthTexture);
+		glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT32F,
+					 m_width, m_height,
+					 4 + 1, 0, GL_DEPTH_COMPONENT,
+					 GL_FLOAT, nullptr);
+
+		glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S,
+						GL_CLAMP_TO_BORDER);
+		glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T,
+						GL_CLAMP_TO_BORDER);
+
+		constexpr float bordercolor[] = {1.0f, 1.0f, 1.0f, 1.0f};
+		glTexParameterfv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BORDER_COLOR,
+						 bordercolor);
+		glFramebufferTexture(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+							 m_depthTexture, 0);
 	} else if (m_depthMode == DepthMode::DepthCubemap) {
 		glGenTextures(1, &m_depthTexture);
 		glBindTexture(GL_TEXTURE_CUBE_MAP, m_depthTexture);

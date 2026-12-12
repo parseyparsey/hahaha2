@@ -16,7 +16,8 @@ enum class DepthMode {
 	Depth,
 	DepthStencil,
 	DepthTexture,
-	DepthCubemap
+	DepthCubemap,
+	DepthArray
 };
 
 class Framebuffer {
