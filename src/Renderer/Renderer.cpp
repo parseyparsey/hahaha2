@@ -375,7 +375,7 @@ void Renderer::renderDirShadow(Scene &scene) {
 	const std::vector<glm::mat4> lightMatrices =
 		h32rf::getDirLightSpaceMatrices(near_plane, far_plane, 
 			m_shadowCascadeLevels, cam.getViewMatrix(), 
-			wh, cam.fov, glm::normalize(obj.direction));
+			wh, cam.fov, glm::normalize(obj.direction), m_dirShadowMapSize);
 
 	if (lightMatrices.size() != static_cast<size_t>(m_shadowCascadeNum)) {
 		std::cerr << "CSM MATRIX COUNT ERROR: " << lightMatrices.size()

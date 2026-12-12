@@ -31,7 +31,7 @@ private:
 
 	int m_height, m_width;
 
-	static constexpr int m_dirShadowMapSize = 2048;
+	int m_dirShadowMapSize = 4096; // 2048;
 	static constexpr int m_pointShadowMapSize = 2048;
 	static constexpr int m_spotShadowMapSize = 2048;
 

@@ -235,7 +235,7 @@ namespace h32rf {
 
 	inline glm::mat4 getDirLightSpaceMatrix(float &nearP, float &farP,
 		const glm::mat4& view, float& wh,
-		float& fov, glm::vec3& lightDir)
+		float& fov, glm::vec3& lightDir, int& shadowMapResolution)
 	{
 		glm::mat4 proj = glm::perspective(glm::radians(fov), wh, nearP, farP);
 		const std::vector<glm::vec4> corners =
@@ -248,26 +248,32 @@ namespace h32rf {
 
 		center /= corners.size();
 
-		//const glm::mat4 lightView =
-		//	glm::lookAt(center + lightDir, center, glm::vec3(0.0f, 1.0f, 0.0f));
+		float radius = 0.0f;
 
-		const glm::mat4 lightView =
-			glm::lookAt(center - glm::normalize(lightDir), center,
-						glm::vec3(0.0f, 1.0f, 0.0f));
+		for (const glm::vec4 &v : corners) {
+			float distance = glm ::length(glm ::vec3(v) - center);
+			radius = std::max(radius, distance);
+		}
 
-		float minX = std::numeric_limits<float>::max();
-		float maxX = std::numeric_limits<float>::lowest();
-		float minY = std::numeric_limits<float>::max();
-		float maxY = std::numeric_limits<float>::lowest();
+		radius = std::ceil(radius * 16.0f) / 16.0f;
+		radius = std::max(radius, 0.01f);
+
+		glm::vec3 dir = glm::normalize(lightDir);
+
+		glm::vec3 worldUp(0.0f, 1.0f, 0.0f);
+
+		glm::vec3 up = std::abs(glm::dot(dir, worldUp)) > 0.99f
+						   ? glm::vec3(0.0f, 0.0f, 1.0f)
+						   : worldUp;
+
+		const glm::mat4 lightView = glm::lookAt(center - dir, center, up);
+
 		float minZ = std::numeric_limits<float>::max();
 		float maxZ = std::numeric_limits<float>::lowest();
 
 		for (const auto &v : corners) {
 			const auto trf = lightView * v;
-			minX = std::min(minX, trf.x);
-			maxX = std::max(maxX, trf.x);
-			minY = std::min(minY, trf.y);
-			maxY = std::max(maxY, trf.y);
+			
 			minZ = std::min(minZ, trf.z);
 			maxZ = std::max(maxZ, trf.z);
 		}
@@ -284,27 +290,45 @@ namespace h32rf {
 			maxZ *= zMult;
 		}
 
-		const glm::mat4 lightProjection =
-			glm::ortho(minX, maxX, minY, maxY, minZ, maxZ);
+		glm::mat4 lightProjection =
+			glm::ortho(-radius, radius, -radius, radius, minZ, maxZ);
+
+		glm::vec4 shadowOrigin =
+			lightProjection * lightView * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+
+		float halfResolution = static_cast<float>(shadowMapResolution) * 0.5f;
+
+		float originTexelX = shadowOrigin.x * halfResolution;
+		float originTexelY = shadowOrigin.y * halfResolution;
+
+		float offsetX = (std::round(originTexelX) - originTexelX) *
+						(2.0f / shadowMapResolution);
+
+		float offsetY = (std::round(originTexelY) - originTexelY) *
+						(2.0f / shadowMapResolution);
+
+		lightProjection[3][0] += offsetX;
+		lightProjection[3][1] += offsetY;
+
 		return lightProjection * lightView;
 	}
 
 	inline std::vector<glm::mat4>getDirLightSpaceMatrices(
 						  float &nearP, float &farP, std::vector<float> &shadowCascadeLevels,
 						  const glm::mat4 &view, float &wh, float &fov,
-						  glm::vec3 &lightDir) 
+						  glm::vec3 &lightDir, int& shadowMapResolution) 
 	{
 		std::vector<glm::mat4> ret;
 		for (size_t i = 0; i < shadowCascadeLevels.size() + 1; ++i) {
 			if (i == 0) {
 				ret.push_back(getDirLightSpaceMatrix(nearP, shadowCascadeLevels[i], 
-					view, wh, fov, lightDir));
+					view, wh, fov, lightDir, shadowMapResolution));
 			} else if (i < shadowCascadeLevels.size()) {
 				ret.push_back(getDirLightSpaceMatrix(shadowCascadeLevels[i - 1], 
-					shadowCascadeLevels[i], view, wh, fov, lightDir));
+					shadowCascadeLevels[i], view, wh, fov, lightDir, shadowMapResolution));
 			} else {
 				ret.push_back(getDirLightSpaceMatrix(shadowCascadeLevels[i - 1],
-					farP, view, wh, fov, lightDir));
+					farP, view, wh, fov, lightDir, shadowMapResolution));
 			}
 		}
 		return ret;
