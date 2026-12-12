@@ -126,6 +126,7 @@ const float PI = 3.14159265359;
 
 uniform int dirShadowCascadeCount;
 uniform float farPlane;
+uniform int dirShadowPcfRadius;
 uniform float cascadePlaneDistances[3];
 uniform float cascadeBlendHalfWidths[3];
 uniform sampler2DArray dirShadowMapArray;
@@ -291,30 +292,33 @@ float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool
             (cascadePlaneDistances[layer] * biasModifier);
     }
 
-    // 3x3 PCF filtering.
+    // Configurable PCF filtering.
+    int radius = clamp(dirShadowPcfRadius, 1, 3);
+
     float shadow = 0.0;
+    float sampleCount = 0.0;
 
     vec2 texelSize =
         1.0 / vec2(textureSize(dirShadowMapArray, 0).xy);
 
-    for (int x = -1; x <= 1; ++x) {
-        for (int y = -1; y <= 1; ++y) {
+    for (int x = -3; x <= 3; ++x) {
+        if (abs(x) > radius)
+            continue;
+
+        for (int y = -3; y <= 3; ++y) {
+            if (abs(y) > radius)
+                continue;
 
             float pcfDepth = texture(
-                dirShadowMapArray,
-                vec3(
-                    projCoords.xy + vec2(x, y) * texelSize,
-                    float(layer)
-                )
+                dirShadowMapArray, vec3(projCoords.xy + vec2(x, y) * texelSize, float(layer))
             ).r;
 
-            shadow +=
-                currentDepth - bias > pcfDepth
-                ? 1.0 : 0.0;
+            shadow += currentDepth - bias > pcfDepth ? 1.0 : 0.0;
+            sampleCount += 1.0;
         }
     }
 
-    return shadow / 9.0;
+    return shadow / sampleCount;
 }
 
 float calcDirShadow(Surface s, dirLight light)
@@ -347,42 +351,19 @@ float calcDirShadow(Surface s, dirLight light)
             bool validA;
             bool validB;
 
-            // Sample the previous cascade.
-            float shadowA = sampleDirShadowCascade(
-                s,
-                i,
-                light.direction,
-                validA
-            );
-
-            // Sample the next cascade.
-            float shadowB = sampleDirShadowCascade(
-                s,
-                i + 1,
-                light.direction,
-                validB
-            );
+            float shadowA = sampleDirShadowCascade(s, i, light.direction, validA);
+            float shadowB = sampleDirShadowCascade(s, i + 1, light.direction, validB);
 
             // Both cascades are valid.
             if (validA && validB)
             {
-                float blendWeight = smoothstep(
-                    blendStart,
-                    blendEnd,
-                    depthValue
-                );
-
-                return mix(
-                    shadowA,
-                    shadowB,
-                    blendWeight
-                );
+                float blendWeight = smoothstep(blendStart, blendEnd, depthValue);
+                return mix(shadowA, shadowB, blendWeight);
             }
 
             // Fallback.
             if (validA)
                 return shadowA;
-
             if (validB)
                 return shadowB;
 
@@ -393,14 +374,7 @@ float calcDirShadow(Surface s, dirLight light)
         if (depthValue < split)
         {
             bool valid;
-
-            float shadow = sampleDirShadowCascade(
-                s,
-                i,
-                light.direction,
-                valid
-            );
-
+            float shadow = sampleDirShadowCascade(s, i, light.direction, valid);
             return valid ? shadow : 0.0;
         }
     }
