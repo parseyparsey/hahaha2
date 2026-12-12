@@ -129,6 +129,7 @@ uniform int dirShadowCascadeCount;
 uniform float farPlane;
 uniform int dirShadowPcfRadius;
 uniform int dirShadowPcfMode;
+uniform int dirShadowAdaptivePcf;
 uniform float cascadePlaneDistances[3];
 uniform float cascadeBlendHalfWidths[3];
 uniform sampler2DArrayShadow dirShadowMapArray;
@@ -338,7 +339,17 @@ float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool
     vec2 texelSize = 1.0 / vec2(textureSize(dirShadowMapArray, 0).xy);
 
     if (dirShadowPcfMode == 1) {
-        for (int i = 0; i < DIR_POISSON_SAMPLE_COUNT; ++i)
+        int poissonSampleCount = DIR_POISSON_SAMPLE_COUNT;
+
+        if (dirShadowAdaptivePcf == 1)
+        {
+            if (layer == 2)
+                poissonSampleCount = 12;
+            else if (layer == 3)
+                poissonSampleCount = 8;
+        }
+
+        for (int i = 0; i < poissonSampleCount; ++i)
         {
             // Generate deterministic rotation.
             float rotationAngle =
