@@ -127,10 +127,35 @@ const float PI = 3.14159265359;
 uniform int dirShadowCascadeCount;
 uniform float farPlane;
 uniform int dirShadowPcfRadius;
+uniform int dirShadowPcfMode;
 uniform float cascadePlaneDistances[3];
 uniform float cascadeBlendHalfWidths[3];
 uniform sampler2DArrayShadow dirShadowMapArray;
 uniform mat4 camViewMatrix;
+
+const int DIR_POISSON_SAMPLE_COUNT = 16;
+
+const vec2 DIR_POISSON_DISK[16] = vec2[16](
+    vec2(-0.9420, -0.3991),
+    vec2( 0.9456, -0.7689),
+    vec2(-0.0942, -0.9294),
+    vec2( 0.3450,  0.2939),
+
+    vec2(-0.9159,  0.4577),
+    vec2(-0.8154, -0.8791),
+    vec2(-0.3828,  0.2768),
+    vec2( 0.9748,  0.7565),
+
+    vec2( 0.4432, -0.9751),
+    vec2( 0.5374, -0.4737),
+    vec2(-0.2650, -0.4189),
+    vec2( 0.7920,  0.1909),
+
+    vec2(-0.2419,  0.9971),
+    vec2(-0.8141,  0.9144),
+    vec2( 0.1998,  0.7864),
+    vec2( 0.1438, -0.1410)
+);
 
 //PBR FUNCTIONS
 vec3 brdfPBR(Surface s, vec3 L, vec3 V, vec3 radiance);
@@ -299,38 +324,73 @@ float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool
 
     vec2 texelSize = 1.0 / vec2(textureSize(dirShadowMapArray, 0).xy);
 
-    for (int x = -3; x <= 3; ++x) {
-        if (abs(x) > radius)
-            continue;
+    if (dirShadowPcfMode == 1) {
+        for (int i = 0; i < DIR_POISSON_SAMPLE_COUNT; ++i)
+        {
+            vec2 poissonOffset =
+                DIR_POISSON_DISK[i] * float(radius);
 
-        for (int y = -3; y <= 3; ++y) {
-            if (abs(y) > radius)
-                continue;
+            vec2 sampleUV =
+                projCoords.xy + poissonOffset * texelSize;
 
             // Hardware-assisted depth comparison.
             float comparison = texture(
                 dirShadowMapArray,
                 vec4(
-                    projCoords.xy + vec2(x, y) * texelSize,
+                    sampleUV,
                     float(layer),
                     currentDepth - bias
                 )
             );
 
-            // Convert visibility into shadow contribution.
-            // GL_LEQUAL returns 1.0 when the fragment is lit.
             float sampleShadow = 1.0 - comparison;
 
-            // Preserve Gaussian weighting.
-            float distanceSquared = float(x * x + y * y);
+            // Gaussian weighting.
+            float distanceSquared =
+                dot(poissonOffset, poissonOffset);
 
             float weight = exp(
                 -0.5 * distanceSquared / (sigma * sigma)
             );
 
             shadow += sampleShadow * weight;
-
             totalWeight += weight;
+        }
+    }
+    else {
+        for (int x = -3; x <= 3; ++x) {
+            if (abs(x) > radius)
+                continue;
+
+            for (int y = -3; y <= 3; ++y) {
+                if (abs(y) > radius)
+                    continue;
+
+                // Hardware-assisted depth comparison.
+                float comparison = texture(
+                    dirShadowMapArray,
+                    vec4(
+                        projCoords.xy + vec2(x, y) * texelSize,
+                        float(layer),
+                        currentDepth - bias
+                    )
+                );
+
+                // Convert visibility into shadow contribution.
+                // GL_LEQUAL returns 1.0 when the fragment is lit.
+                float sampleShadow = 1.0 - comparison;
+
+                // Preserve Gaussian weighting.
+                float distanceSquared = float(x * x + y * y);
+
+                float weight = exp(
+                    -0.5 * distanceSquared / (sigma * sigma)
+                );
+
+                shadow += sampleShadow * weight;
+
+                totalWeight += weight;
+            }
         }
     }
 

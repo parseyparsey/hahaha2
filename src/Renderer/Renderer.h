@@ -54,7 +54,8 @@ private:
 	int m_shadowCascadeNum = 4;
 	float m_shadowCascadeBlendFactor = 0.5;
 	std::vector<float> m_shadowCascadeLevels;
-	int m_dirShadowPcfRadius = 1;
+	int m_dirShadowPcfRadius = 3;
+	int m_dirShadowPcfMode = 1;
 	//----------
 
 	Shader m_lightShader;

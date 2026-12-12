@@ -109,6 +109,7 @@ void Renderer::renderForward(Scene &scene) {
 
 	m_debugShader.setInt("dirShadowCascadeCount", m_shadowCascadeNum);
 	m_debugShader.setInt("dirShadowPcfRadius", m_dirShadowPcfRadius);
+	m_debugShader.setInt("dirShadowPcfMode", m_dirShadowPcfMode);
 	m_debugShader.setFloat("farPlane", /* cam.farPlane*/ DIR_SHADOW_FAR_PLANE);
 
 	const std::vector<float> cascadeBlendHalfWidths =
