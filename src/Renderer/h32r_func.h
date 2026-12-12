@@ -248,8 +248,12 @@ namespace h32rf {
 
 		center /= corners.size();
 
+		//const glm::mat4 lightView =
+		//	glm::lookAt(center + lightDir, center, glm::vec3(0.0f, 1.0f, 0.0f));
+
 		const glm::mat4 lightView =
-			glm::lookAt(center + lightDir, center, glm::vec3(0.0f, 1.0f, 0.0f));
+			glm::lookAt(center - glm::normalize(lightDir), center,
+						glm::vec3(0.0f, 1.0f, 0.0f));
 
 		float minX = std::numeric_limits<float>::max();
 		float maxX = std::numeric_limits<float>::lowest();

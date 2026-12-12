@@ -83,16 +83,17 @@ void Renderer::renderForward(Scene &scene) {
 
 	m_debugShader.use();
 
-	glActiveTexture(GL_TEXTURE0 + TextureUnit::DirShadowMap);
+	/* glActiveTexture(GL_TEXTURE0 + TextureUnit::DirShadowMap);
 	glBindTexture(GL_TEXTURE_2D, m_dirShadowDepthFBO.getDepthAttachment());
-
+	m_debugShader.setInt("dirShadowMap", TextureUnit::DirShadowMap);*/
+	 
 	m_debugShader.setMat4("view", view);
 	m_debugShader.setMat4("projection", projection);
 	m_debugShader.setVec3("viewPos", cam.Position);
 	m_debugShader.setInt("material.texture_diffuse", TextureUnit::Diffuse);
-	m_debugShader.setInt("dirShadowMap", TextureUnit::DirShadowMap);
 	m_debugShader.setMat4("LightSpaceMatrix", lightSpaceMatrix);
 	m_debugShader.setBool("blinn", true);
+	m_debugShader.setMat4("camViewMatrix", view);
 
 	m_debugShader.setInt("dirShadowCascadeCount", m_shadowCascadeNum);
 	m_debugShader.setFloat("farPlane", cam.farPlane);
@@ -366,7 +367,7 @@ void Renderer::renderDirShadow(Scene &scene) {
 	lightSpaceMatrix = lightProjection * lightView;
 	*/
 
-	float wh = m_width / m_height;
+	float wh = static_cast<float>(m_width) / static_cast<float>(m_height);
 
 	const std::vector<glm::mat4> lightMatrices =
 		h32rf::getDirLightSpaceMatrices(near_plane, far_plane, 

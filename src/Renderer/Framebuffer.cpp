@@ -79,6 +79,9 @@ void Framebuffer::create() {
 						 bordercolor);
 		glFramebufferTexture(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
 							 m_depthTexture, 0);
+
+		glDrawBuffer(GL_NONE);
+		glReadBuffer(GL_NONE);
 	} else if (m_depthMode == DepthMode::DepthCubemap) {
 		glGenTextures(1, &m_depthTexture);
 		glBindTexture(GL_TEXTURE_CUBE_MAP, m_depthTexture);
