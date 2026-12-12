@@ -314,7 +314,7 @@ namespace h32rf {
 											  int cascadeCount, float lambda) {
 		std::vector<float> splits;
 
-		for (int i = 1; i <= cascadeCount; ++i) {
+		for (int i = 1; i < cascadeCount; ++i) {
 			float p = static_cast<float>(i) / cascadeCount;
 
 			// Uniform split

@@ -170,7 +170,7 @@ void confScene() {
 		//t.rotation = glm::vec3(-90.0f, 0.0f, 90.0f);
 	} 
 
-	Plane plane(150);
+	Plane plane(150, false);
 	placeholderMat.diff = planetxt.ID;
 	placeholderMat.spec = whitetxt.ID;
 	Material &plane_mat = scene.addMaterial(placeholderMat);

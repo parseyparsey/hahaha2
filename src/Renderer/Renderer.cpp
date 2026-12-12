@@ -26,7 +26,7 @@ Renderer::Renderer(int width, int height) :
 								"shaders/h32_depth_array_shader.gs"),
 	m_skyboxShader("shaders/h32_skybox.vs", "shaders/h32_skybox.fs"),
 	m_unlitShader("shaders/h32_unlit.vs", "shaders/h32_unlit.fs"),
-	m_fxaaShader("shaders/framebuffer.vs", "shaders/h32_fxaa.fs"),
+	m_fxaaShader("shaders/h32_framebuffer.vs", "shaders/h32_fxaa.fs"),
 	m_pointShadowDepthShader("shaders/h32_pshadow_depth.vs",
 							 "shaders/h32_pshadow_depth.fs","shaders/h32_pshadow_depth.gs")
 {
@@ -35,6 +35,9 @@ Renderer::Renderer(int width, int height) :
 
 	m_shadowCascadeLevels = h32rf::calculateCascadeSplits(0.1f, 250.0f, 
 		m_shadowCascadeNum, m_shadowCascadeBlendFactor);
+
+	assert(m_shadowCascadeLevels.size() ==
+		   static_cast<size_t>(m_shadowCascadeNum - 1));
 
 	for (int i = 0; i < MAX_SPOT_LIGHTS; i++)
 		m_spotShadowDepthFBO.emplace_back(m_spotShadowMapSize, m_spotShadowMapSize,
@@ -98,7 +101,7 @@ void Renderer::renderForward(Scene &scene) {
 	m_debugShader.setInt("dirShadowCascadeCount", m_shadowCascadeNum);
 	m_debugShader.setFloat("farPlane", cam.farPlane);
 
-	for (size_t i = 0; i < m_shadowCascadeNum; ++i) {
+	for (size_t i = 0; i < m_shadowCascadeLevels.size(); ++i) {
 		m_debugShader.setFloat("cascadePlaneDistances[" + std::to_string(i) + "]",
 						m_shadowCascadeLevels[i]);
 	}
@@ -355,7 +358,7 @@ void Renderer::renderDirShadow(Scene &scene) {
 	auto &obj = scene.getDirLight();
 	auto &cam = scene.getCamera();
 
-	float near_plane = 1.0f, far_plane = 250.0f;
+	float near_plane = 0.01f, far_plane = 250.0f;
 
 	/* 
 	glm::mat4 lightProjection =
@@ -373,6 +376,12 @@ void Renderer::renderDirShadow(Scene &scene) {
 		h32rf::getDirLightSpaceMatrices(near_plane, far_plane, 
 			m_shadowCascadeLevels, cam.getViewMatrix(), 
 			wh, cam.fov, glm::normalize(obj.direction));
+
+	if (lightMatrices.size() != static_cast<size_t>(m_shadowCascadeNum)) {
+		std::cerr << "CSM MATRIX COUNT ERROR: " << lightMatrices.size()
+				  << std::endl;
+		return;
+	}
 
 	for (size_t i = 0; i < lightMatrices.size(); ++i)
 		m_dirLightSpaceMatricesUBO.set(lightMatrices[i], i * sizeof(glm::mat4));

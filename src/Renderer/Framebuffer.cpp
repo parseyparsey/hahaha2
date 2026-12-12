@@ -64,7 +64,7 @@ void Framebuffer::create() {
 		glBindTexture(GL_TEXTURE_2D_ARRAY, m_depthTexture);
 		glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT32F,
 					 m_width, m_height,
-					 4 + 1, 0, GL_DEPTH_COMPONENT,
+					 4, 0, GL_DEPTH_COMPONENT,
 					 GL_FLOAT, nullptr);
 
 		glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
