@@ -7,6 +7,8 @@ out vec4 FragColor;
 #define BLINNPHONG 0
 #define PBR 1
 
+const float PI = 3.14159265359;
+
 layout (std140, binding = 0) uniform LightSpaceMatrices
 {
     mat4 lightSpaceMatrices[16];
@@ -118,11 +120,10 @@ uniform vec3 baseColor;
 
 float calcDirShadow(Surface s, dirLight light);
 float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool valid);
+float getPoissonRotationAngle(vec2 pixelCoord);
 float calcSpotShadow(int i, vec3 fragPos, vec3 normal,vec3 lightDir);
 float CalcPointShadow(int i, vec3 fragPos, vec3 lightPos, vec3 normal);
 vec2 ParallaxMapping(vec2 uv, vec3 v);
-
-const float PI = 3.14159265359;
 
 uniform int dirShadowCascadeCount;
 uniform float farPlane;
@@ -274,6 +275,18 @@ vec3 shade(Surface s, vec3 V) {
     return ambient * s.albedo * s.ao + Lo;
 }
 
+float getPoissonRotationAngle(vec2 pixelCoord)
+{
+    vec2 pixel = floor(pixelCoord);
+
+    float randomValue = fract(
+        sin(dot(pixel, vec2(12.9898, 78.233)))
+        * 43758.5453
+    );
+
+    return randomValue * (2.0 * PI);
+}
+
 float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool valid) {
     valid = false;
 
@@ -327,8 +340,26 @@ float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool
     if (dirShadowPcfMode == 1) {
         for (int i = 0; i < DIR_POISSON_SAMPLE_COUNT; ++i)
         {
+            // Generate deterministic rotation.
+            float rotationAngle =
+                getPoissonRotationAngle(gl_FragCoord.xy);
+
+            float cosAngle = cos(rotationAngle);
+            float sinAngle = sin(rotationAngle);
+
+            // 2D rotation matrix.
+            mat2 rotation = mat2(
+                cosAngle,  sinAngle,
+            -sinAngle,  cosAngle
+            );
+
+            // Rotate Poisson sample position.
+            vec2 rotatedSample =
+                rotation * DIR_POISSON_DISK[i];
+
+            // Apply configurable sampling radius.
             vec2 poissonOffset =
-                DIR_POISSON_DISK[i] * float(radius);
+                rotatedSample * float(radius);
 
             vec2 sampleUV =
                 projCoords.xy + poissonOffset * texelSize;
