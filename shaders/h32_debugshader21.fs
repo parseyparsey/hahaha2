@@ -117,6 +117,7 @@ uniform bool packedMR;
 uniform vec3 baseColor;
 
 float calcDirShadow(Surface s, dirLight light);
+float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool valid);
 float calcSpotShadow(int i, vec3 fragPos, vec3 normal,vec3 lightDir);
 float CalcPointShadow(int i, vec3 fragPos, vec3 lightPos, vec3 normal);
 vec2 ParallaxMapping(vec2 uv, vec3 v);
@@ -125,7 +126,8 @@ const float PI = 3.14159265359;
 
 uniform int dirShadowCascadeCount;
 uniform float farPlane;
-uniform float cascadePlaneDistances[4];
+uniform float cascadePlaneDistances[3];
+uniform float cascadeBlendHalfWidths[3];
 uniform sampler2DArray dirShadowMapArray;
 uniform mat4 camViewMatrix;
 
@@ -246,83 +248,174 @@ vec3 shade(Surface s, vec3 V) {
     return ambient * s.albedo * s.ao + Lo;
 }
 
-float calcDirShadow(Surface s, dirLight light){
+float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool valid) {
+    valid = false;
 
-    /*vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
-    projCoords = projCoords * 0.5 + 0.5;
-    float closestDepth = texture(dirShadowMap, projCoords.xy).r;
-    float currentDepth = projCoords.z;
+    // Transform fragment into the selected cascade.
+    vec4 lightSpacePos =
+        lightSpaceMatrices[layer] * vec4(s.pos, 1.0);
 
-    vec3 normal = normalize(Normal);
-    vec3 lightDir = normalize(-light.direction);
-    float bias = max(0.05 * (1.0 - dot(normal, lightDir)), 0.005);
-
-    float shadow = 0.0;
-    vec2 texelSize = 1.0 / textureSize(dirShadowMap, 0);
-
-    for (int x = -1; x <= 1; ++x)
-    {
-        for (int y = -1; y <= 1; ++y)
-        {
-            float pcfDepth = texture(dirShadowMap, projCoords.xy + vec2(x, y) * texelSize).r;
-            shadow += currentDepth - bias > pcfDepth ? 1.0 : 0.0;
-        }
-    }
-    shadow /= 9.0;
-
-    if (projCoords.z > 1.0)
-        shadow = 0.0;
-
-    return shadow;*/
-
-    vec4 fragPosViewSpace = camViewMatrix * vec4(s.pos, 1.0);
-    float depthValue = abs(fragPosViewSpace.z);
-
-    int layer = -1;
-    for (int i = 0; i < dirShadowCascadeCount; i++) {
-        if (depthValue < cascadePlaneDistances[i]) {
-            layer = i;
-            break;
-        }
-    }
-    if (layer == -1) {
-        layer = dirShadowCascadeCount;
-    }
-
-    vec4 fragPosLightSpace = lightSpaceMatrices[layer] * vec4(s.pos, 1.0);
-    vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
-    projCoords = projCoords * 0.5 + 0.5;
-
-    float currentDepth = projCoords.z;
-    if (projCoords.z > 1.0)
+    if (abs(lightSpacePos.w) < 0.000001)
         return 0.0;
-    
+
+    vec3 projCoords =
+        lightSpacePos.xyz / lightSpacePos.w;
+
+    projCoords = projCoords * 0.5 + 0.5;
+
+    if (
+        any(lessThan(projCoords, vec3(0.0))) ||
+        any(greaterThan(projCoords, vec3(1.0)))
+    )
+        return 0.0;
+
+    valid = true;
+
+    float currentDepth = projCoords.z;
+
     vec3 normal = normalize(s.N);
-    vec3 lightDir = dirlight.direction;//normalize(-light.direction);
-    float bias = max(0.05 * (1.0 - dot(normal, lightDir)), 0.005);
+    vec3 lightDir = lightDirection;
+
+    float bias = max(
+        0.05 * (1.0 - dot(normal, lightDir)),
+        0.005
+    );
+
     const float biasModifier = 0.5;
 
-    if (layer == dirShadowCascadeCount) {
-        bias *= 1 / (farPlane * biasModifier);
+    if (layer == dirShadowCascadeCount - 1) {
+        bias *= 1.0 / (farPlane * biasModifier);
     }
     else {
-        bias *= 1 / (cascadePlaneDistances[layer] * biasModifier);
+        bias *= 1.0 /
+            (cascadePlaneDistances[layer] * biasModifier);
     }
 
+    // 3x3 PCF filtering.
     float shadow = 0.0;
-    vec2 texelSize = 1.0 / vec2(textureSize(dirShadowMapArray, 0));
 
-    for (int x = -1; x <= 1; ++x)
-    {
-        for (int y = -1; y <= 1; ++y)
-        {
-            float pcfDepth = texture(dirShadowMapArray, vec3(projCoords.xy + vec2(x, y) * texelSize, layer)).r;
-            shadow += currentDepth - bias > pcfDepth ? 1.0 : 0.0;
+    vec2 texelSize =
+        1.0 / vec2(textureSize(dirShadowMapArray, 0).xy);
+
+    for (int x = -1; x <= 1; ++x) {
+        for (int y = -1; y <= 1; ++y) {
+
+            float pcfDepth = texture(
+                dirShadowMapArray,
+                vec3(
+                    projCoords.xy + vec2(x, y) * texelSize,
+                    float(layer)
+                )
+            ).r;
+
+            shadow +=
+                currentDepth - bias > pcfDepth
+                ? 1.0 : 0.0;
         }
     }
-    shadow /= 9.0;
 
-    return shadow;
+    return shadow / 9.0;
+}
+
+float calcDirShadow(Surface s, dirLight light)
+{
+    vec4 fragPosViewSpace =
+        camViewMatrix * vec4(s.pos, 1.0);
+
+    float depthValue = abs(fragPosViewSpace.z);
+
+    // Outside directional shadow coverage.
+    if (depthValue >= farPlane)
+        return 0.0;
+
+    // Check the three cascade boundaries.
+    for (int i = 0; i < dirShadowCascadeCount - 1; ++i)
+    {
+        float split = cascadePlaneDistances[i];
+        float halfWidth = cascadeBlendHalfWidths[i];
+
+        float blendStart = split - halfWidth;
+        float blendEnd = split + halfWidth;
+
+        // Fragment is inside the blending region.
+        if (
+            halfWidth > 0.0 &&
+            depthValue >= blendStart &&
+            depthValue <= blendEnd
+        )
+        {
+            bool validA;
+            bool validB;
+
+            // Sample the previous cascade.
+            float shadowA = sampleDirShadowCascade(
+                s,
+                i,
+                light.direction,
+                validA
+            );
+
+            // Sample the next cascade.
+            float shadowB = sampleDirShadowCascade(
+                s,
+                i + 1,
+                light.direction,
+                validB
+            );
+
+            // Both cascades are valid.
+            if (validA && validB)
+            {
+                float blendWeight = smoothstep(
+                    blendStart,
+                    blendEnd,
+                    depthValue
+                );
+
+                return mix(
+                    shadowA,
+                    shadowB,
+                    blendWeight
+                );
+            }
+
+            // Fallback.
+            if (validA)
+                return shadowA;
+
+            if (validB)
+                return shadowB;
+
+            return 0.0;
+        }
+
+        // Normal cascade selection.
+        if (depthValue < split)
+        {
+            bool valid;
+
+            float shadow = sampleDirShadowCascade(
+                s,
+                i,
+                light.direction,
+                valid
+            );
+
+            return valid ? shadow : 0.0;
+        }
+    }
+
+    // Final cascade.
+    bool valid;
+
+    float shadow = sampleDirShadowCascade(
+        s,
+        dirShadowCascadeCount - 1,
+        light.direction,
+        valid
+    );
+
+    return valid ? shadow : 0.0;
 }
 
 float calcSpotShadow(int i, vec3 fragPos, vec3 normal,vec3 lightDir){

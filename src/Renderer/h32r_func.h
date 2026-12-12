@@ -313,24 +313,61 @@ namespace h32rf {
 		return lightProjection * lightView;
 	}
 
+	inline std::vector<float> calculateCascadeBlendHalfWidths(
+		float nearP, float farP, const std::vector<float> &shadowCascadeLevels,
+		float blendFraction) {
+		std::vector<float> halfWidths;
+
+		halfWidths.reserve(shadowCascadeLevels.size());
+
+		blendFraction = std::max(0.0f, std::min(blendFraction, 0.49f));
+
+		for (size_t i = 0; i < shadowCascadeLevels.size(); ++i) {
+
+			float previousSplit = (i == 0) ? nearP : shadowCascadeLevels[i - 1];
+
+			float nextSplit = (i + 1 < shadowCascadeLevels.size())
+								  ? shadowCascadeLevels[i + 1]
+								  : farP;
+
+			float leftInterval = shadowCascadeLevels[i] - previousSplit;
+
+			float rightInterval = nextSplit - shadowCascadeLevels[i];
+
+			float halfWidth =
+				std::min(leftInterval, rightInterval) * blendFraction;
+
+			halfWidths.push_back(std::max(0.0f, halfWidth));
+		}
+
+		return halfWidths;
+	}
+
 	inline std::vector<glm::mat4>getDirLightSpaceMatrices(
 						  float &nearP, float &farP, std::vector<float> &shadowCascadeLevels,
 						  const glm::mat4 &view, float &wh, float &fov,
-						  glm::vec3 &lightDir, int& shadowMapResolution) 
+						  glm::vec3 &lightDir, int& shadowMapResolution, float blendFraction) 
 	{
 		std::vector<glm::mat4> ret;
-		for (size_t i = 0; i < shadowCascadeLevels.size() + 1; ++i) {
-			if (i == 0) {
-				ret.push_back(getDirLightSpaceMatrix(nearP, shadowCascadeLevels[i], 
-					view, wh, fov, lightDir, shadowMapResolution));
-			} else if (i < shadowCascadeLevels.size()) {
-				ret.push_back(getDirLightSpaceMatrix(shadowCascadeLevels[i - 1], 
-					shadowCascadeLevels[i], view, wh, fov, lightDir, shadowMapResolution));
-			} else {
-				ret.push_back(getDirLightSpaceMatrix(shadowCascadeLevels[i - 1],
-					farP, view, wh, fov, lightDir, shadowMapResolution));
-			}
+
+		const std::vector<float> blendHalfWidths =
+			calculateCascadeBlendHalfWidths(nearP, farP, shadowCascadeLevels, blendFraction);
+
+		const size_t cascadeCount = shadowCascadeLevels.size() + 1;
+
+		ret.reserve(cascadeCount);
+
+		for (size_t i = 0; i < cascadeCount; ++i) {
+			float cascadeNear =
+				(i == 0) ? nearP : shadowCascadeLevels[i - 1] - blendHalfWidths[i - 1];
+			float cascadeFar =
+				(i == shadowCascadeLevels.size()) ? farP : shadowCascadeLevels[i] + blendHalfWidths[i];
+
+			ret.push_back(getDirLightSpaceMatrix(cascadeNear, cascadeFar, view,
+												 wh, fov, lightDir,
+												 shadowMapResolution));
 		}
+
 		return ret;
 	}
 

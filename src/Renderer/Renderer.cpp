@@ -1,5 +1,13 @@
 #include "Renderer.h"
 
+namespace {
+constexpr float DIR_SHADOW_NEAR_PLANE = 0.1f;
+constexpr float DIR_SHADOW_FAR_PLANE = 250.0f;
+
+// 10% of the smaller neighboring cascade interval.
+constexpr float DIR_SHADOW_CASCADE_BLEND_FRACTION = 0.10f;
+}
+
 Renderer::Renderer(int width, int height) :
 	m_width(width),
 	m_height(height),
@@ -33,7 +41,8 @@ Renderer::Renderer(int width, int height) :
 	initQuad();
 	h32rf::whiteTxt(m_whiteTex);
 
-	m_shadowCascadeLevels = h32rf::calculateCascadeSplits(0.1f, 250.0f, 
+	m_shadowCascadeLevels = h32rf::calculateCascadeSplits(
+		DIR_SHADOW_NEAR_PLANE, DIR_SHADOW_FAR_PLANE, 
 		m_shadowCascadeNum, m_shadowCascadeBlendFactor);
 
 	assert(m_shadowCascadeLevels.size() ==
@@ -99,11 +108,18 @@ void Renderer::renderForward(Scene &scene) {
 	m_debugShader.setMat4("camViewMatrix", view);
 
 	m_debugShader.setInt("dirShadowCascadeCount", m_shadowCascadeNum);
-	m_debugShader.setFloat("farPlane", cam.farPlane);
+	m_debugShader.setFloat("farPlane", /* cam.farPlane*/ DIR_SHADOW_FAR_PLANE);
+
+	const std::vector<float> cascadeBlendHalfWidths =
+		h32rf::calculateCascadeBlendHalfWidths(
+			DIR_SHADOW_NEAR_PLANE, DIR_SHADOW_FAR_PLANE, m_shadowCascadeLevels,
+			DIR_SHADOW_CASCADE_BLEND_FRACTION);
 
 	for (size_t i = 0; i < m_shadowCascadeLevels.size(); ++i) {
 		m_debugShader.setFloat("cascadePlaneDistances[" + std::to_string(i) + "]",
-						m_shadowCascadeLevels[i]);
+							   m_shadowCascadeLevels[i]);
+		m_debugShader.setFloat("cascadeBlendHalfWidths[" + std::to_string(i) + "]",
+							   cascadeBlendHalfWidths[i]);
 	}
 
 	m_debugShader.setInt("dirShadowMapArray", TextureUnit::DirShadowMapArray);
@@ -358,7 +374,8 @@ void Renderer::renderDirShadow(Scene &scene) {
 	auto &obj = scene.getDirLight();
 	auto &cam = scene.getCamera();
 
-	float near_plane = 0.01f, far_plane = 250.0f;
+	float near_plane = DIR_SHADOW_NEAR_PLANE;
+	float far_plane = DIR_SHADOW_FAR_PLANE;
 
 	/* 
 	glm::mat4 lightProjection =
@@ -375,7 +392,8 @@ void Renderer::renderDirShadow(Scene &scene) {
 	const std::vector<glm::mat4> lightMatrices =
 		h32rf::getDirLightSpaceMatrices(near_plane, far_plane, 
 			m_shadowCascadeLevels, cam.getViewMatrix(), 
-			wh, cam.fov, glm::normalize(obj.direction), m_dirShadowMapSize);
+			wh, cam.fov, glm::normalize(obj.direction), m_dirShadowMapSize,
+			DIR_SHADOW_CASCADE_BLEND_FRACTION);
 
 	if (lightMatrices.size() != static_cast<size_t>(m_shadowCascadeNum)) {
 		std::cerr << "CSM MATRIX COUNT ERROR: " << lightMatrices.size()
@@ -408,7 +426,7 @@ void Renderer::renderDirShadow(Scene &scene) {
 
 	glViewport(0, 0, m_width, m_height);
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-}
+} 
 
 glm::mat4 Renderer::spotLightSpaceMatrix(SpotLight& sl) {
 	float outerAngle = glm::degrees(glm::acos(sl.outerCutoff));
@@ -444,7 +462,7 @@ void Renderer::renderSpotShadow(Scene &scene) {
 			obj.mesh->draw();
 		}
 	}
-
+	 
 	Framebuffer::bindDefault();
 	glViewport(0, 0, m_width, m_height);
 }
