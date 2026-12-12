@@ -129,7 +129,7 @@ uniform float farPlane;
 uniform int dirShadowPcfRadius;
 uniform float cascadePlaneDistances[3];
 uniform float cascadeBlendHalfWidths[3];
-uniform sampler2DArray dirShadowMapArray;
+uniform sampler2DArrayShadow dirShadowMapArray;
 uniform mat4 camViewMatrix;
 
 //PBR FUNCTIONS
@@ -307,14 +307,27 @@ float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool
             if (abs(y) > radius)
                 continue;
 
-            float pcfDepth = texture(
-                dirShadowMapArray, vec3(projCoords.xy + vec2(x, y) * texelSize, float(layer))
-            ).r;
+            // Hardware-assisted depth comparison.
+            float comparison = texture(
+                dirShadowMapArray,
+                vec4(
+                    projCoords.xy + vec2(x, y) * texelSize,
+                    float(layer),
+                    currentDepth - bias
+                )
+            );
 
+            // Convert visibility into shadow contribution.
+            // GL_LEQUAL returns 1.0 when the fragment is lit.
+            float sampleShadow = 1.0 - comparison;
+
+            // Preserve Gaussian weighting.
             float distanceSquared = float(x * x + y * y);
-            float weight = exp(-0.5 * distanceSquared / (sigma * sigma));
 
-            float sampleShadow = currentDepth - bias > pcfDepth ? 1.0 : 0.0;
+            float weight = exp(
+                -0.5 * distanceSquared / (sigma * sigma)
+            );
+
             shadow += sampleShadow * weight;
 
             totalWeight += weight;
