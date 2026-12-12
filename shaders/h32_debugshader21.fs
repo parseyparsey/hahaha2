@@ -253,15 +253,12 @@ float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool
     valid = false;
 
     // Transform fragment into the selected cascade.
-    vec4 lightSpacePos =
-        lightSpaceMatrices[layer] * vec4(s.pos, 1.0);
+    vec4 lightSpacePos = lightSpaceMatrices[layer] * vec4(s.pos, 1.0);
 
     if (abs(lightSpacePos.w) < 0.000001)
         return 0.0;
 
-    vec3 projCoords =
-        lightSpacePos.xyz / lightSpacePos.w;
-
+    vec3 projCoords = lightSpacePos.xyz / lightSpacePos.w;
     projCoords = projCoords * 0.5 + 0.5;
 
     if (
@@ -288,18 +285,19 @@ float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool
         bias *= 1.0 / (farPlane * biasModifier);
     }
     else {
-        bias *= 1.0 /
-            (cascadePlaneDistances[layer] * biasModifier);
+        bias *= 1.0 / (cascadePlaneDistances[layer] * biasModifier);
     }
 
     // Configurable PCF filtering.
     int radius = clamp(dirShadowPcfRadius, 1, 3);
 
     float shadow = 0.0;
-    float sampleCount = 0.0;
+    float totalWeight = 0.0;
 
-    vec2 texelSize =
-        1.0 / vec2(textureSize(dirShadowMapArray, 0).xy);
+    // Gaussian distribution width.
+    float sigma = max(float(radius) * 0.65, 0.75);
+
+    vec2 texelSize = 1.0 / vec2(textureSize(dirShadowMapArray, 0).xy);
 
     for (int x = -3; x <= 3; ++x) {
         if (abs(x) > radius)
@@ -313,12 +311,17 @@ float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool
                 dirShadowMapArray, vec3(projCoords.xy + vec2(x, y) * texelSize, float(layer))
             ).r;
 
-            shadow += currentDepth - bias > pcfDepth ? 1.0 : 0.0;
-            sampleCount += 1.0;
+            float distanceSquared = float(x * x + y * y);
+            float weight = exp(-0.5 * distanceSquared / (sigma * sigma));
+
+            float sampleShadow = currentDepth - bias > pcfDepth ? 1.0 : 0.0;
+            shadow += sampleShadow * weight;
+
+            totalWeight += weight;
         }
     }
 
-    return shadow / sampleCount;
+    return shadow / max(totalWeight, 0.00001);
 }
 
 float calcDirShadow(Surface s, dirLight light)
