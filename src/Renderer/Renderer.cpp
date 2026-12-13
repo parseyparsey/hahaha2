@@ -41,6 +41,8 @@ Renderer::Renderer(int width, int height) :
 	initQuad();
 	h32rf::whiteTxt(m_whiteTex);
 
+	glGenQueries(1, &m_forwardTimerQuery);
+
 	m_shadowCascadeLevels = h32rf::calculateCascadeSplits(
 		DIR_SHADOW_NEAR_PLANE, DIR_SHADOW_FAR_PLANE, 
 		m_shadowCascadeNum, m_shadowCascadeBlendFactor);
@@ -59,6 +61,10 @@ Renderer::Renderer(int width, int height) :
 			std::vector<AttachmentSpec>{}, DepthMode::DepthCubemap);
 }
 
+Renderer::~Renderer() {
+	glDeleteQueries(1, &m_forwardTimerQuery);
+}
+
 void Renderer::resize(int width, int height) {
 	m_width = width;
 	m_height = height;
@@ -73,7 +79,52 @@ void Renderer::render(Scene &scene) {
 	renderDirShadow(scene);
 	renderPointShadow(scene);
 	renderSpotShadow(scene);
-	renderForward(scene);
+
+	if (m_forwardQueryPending) {
+		GLint available = GL_FALSE;
+
+		glGetQueryObjectiv(m_forwardTimerQuery, GL_QUERY_RESULT_AVAILABLE,
+						   &available);
+
+		if (available) {
+			GLuint64 elapsedTime = 0;
+
+			glGetQueryObjectui64v(m_forwardTimerQuery, GL_QUERY_RESULT,
+								  &elapsedTime);
+
+			// Nanoseconds to milliseconds.
+			m_forwardGpuTimeMs = static_cast<double>(elapsedTime) / 1000000.0;
+
+			m_forwardQueryPending = false;
+
+			m_forwardGpuTimeSum += m_forwardGpuTimeMs;
+			++m_forwardGpuSampleCount;
+
+			if (m_forwardGpuSampleCount >= 120) {
+				std::cout << "Forward GPU Time: "
+						  << m_forwardGpuTimeSum / m_forwardGpuSampleCount
+						  << " ms" << std::endl;
+
+				m_forwardGpuTimeSum = 0.0;
+				m_forwardGpuSampleCount = 0;
+			}
+		}
+	}
+
+	//renderForward(scene);
+	
+	if (!m_forwardQueryPending && m_gpuProfilingEnabled) {
+		glBeginQuery(GL_TIME_ELAPSED, m_forwardTimerQuery);
+
+		renderForward(scene);
+
+		glEndQuery(GL_TIME_ELAPSED);
+
+		m_forwardQueryPending = true;
+	} else {
+		renderForward(scene);
+	}
+	
 	if (m_bloomEnabled)
 		bloom();
 	postFX();
@@ -87,7 +138,7 @@ void Renderer::renderForward(Scene &scene) {
 	glEnable(GL_DEPTH_TEST);
 	glClearColor(0.1f, 0.1f, 0.15f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
+	 
 	auto &cam = scene.getCamera();
 	glm::mat4 view = cam.getViewMatrix();
 	glm::mat4 projection =
@@ -111,6 +162,8 @@ void Renderer::renderForward(Scene &scene) {
 	m_debugShader.setInt("dirShadowPcfRadius", m_dirShadowPcfRadius);
 	m_debugShader.setInt("dirShadowPcfMode", m_dirShadowPcfMode);
 	m_debugShader.setInt("dirShadowAdaptivePcf", m_dirShadowAdaptivePcf);
+	//m_debugShader.setBool("dirShadowCascadeDebug", true);
+
 	m_debugShader.setFloat("farPlane", /* cam.farPlane*/ DIR_SHADOW_FAR_PLANE);
 
 	const std::vector<float> cascadeBlendHalfWidths =

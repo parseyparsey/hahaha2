@@ -15,6 +15,8 @@ class Renderer {
 public:
 	Renderer(int width, int height);
 
+	~Renderer();
+
 	void resize(int width, int height);
 	void render(Scene &scene);
 private:
@@ -56,7 +58,7 @@ private:
 	std::vector<float> m_shadowCascadeLevels;
 	int m_dirShadowPcfRadius = 3;
 	int m_dirShadowPcfMode = 1;
-	int m_dirShadowAdaptivePcf = 1;
+	int m_dirShadowAdaptivePcf = 1; 
 	//----------
 
 	Shader m_lightShader;
@@ -104,4 +106,15 @@ private:
 	glm::mat4 lightSpaceMatrix;
 
 	unsigned int m_whiteTex;
+
+	//  GPU profiling
+	bool m_gpuProfilingEnabled = false;
+
+	GLuint m_forwardTimerQuery = 0;
+	bool m_forwardQueryPending = false;
+
+	double m_forwardGpuTimeMs = 0.0;
+	double m_forwardGpuTimeSum = 0.0;
+
+	int m_forwardGpuSampleCount = 0;
 };

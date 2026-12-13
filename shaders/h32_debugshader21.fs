@@ -125,11 +125,16 @@ float calcSpotShadow(int i, vec3 fragPos, vec3 normal,vec3 lightDir);
 float CalcPointShadow(int i, vec3 fragPos, vec3 lightPos, vec3 normal);
 vec2 ParallaxMapping(vec2 uv, vec3 v);
 
+//DEBUG FUNCTIONS
+vec3 cascadeDebugColorForLayer(int layer);
+vec3 getCascadeDebugColor(float depthValue);
+
 uniform int dirShadowCascadeCount;
 uniform float farPlane;
 uniform int dirShadowPcfRadius;
 uniform int dirShadowPcfMode;
 uniform int dirShadowAdaptivePcf;
+uniform bool dirShadowCascadeDebug;
 uniform float cascadePlaneDistances[3];
 uniform float cascadeBlendHalfWidths[3];
 uniform sampler2DArrayShadow dirShadowMapArray;
@@ -203,7 +208,25 @@ void main() {
         }
         s.ao = texture(pbrMat.aoMap, uv).r;
     }
+
     FragColor = vec4(shade(s, viewDir), 1.0);
+    
+    /*if (dirShadowCascadeDebug)
+    {
+        vec3 shadedColor = shade(s, viewDir);
+        vec4 fragView = camViewMatrix * vec4(s.pos, 1.0);
+        float viewDepth = abs(fragView.z);
+
+        vec3 cascadeColor = getCascadeDebugColor(viewDepth);
+
+        shadedColor = mix(
+            shadedColor,
+            cascadeColor,
+            0.30
+        );
+
+        FragColor = vec4(shadedColor, 1.0);
+    }*/
 }
 
 vec3 brdfPBR(Surface s, vec3 L, vec3 V, vec3 radiance) {
@@ -349,21 +372,21 @@ float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool
                 poissonSampleCount = 8;
         }
 
+        // Generate deterministic rotation.
+        float rotationAngle =
+            getPoissonRotationAngle(gl_FragCoord.xy);
+
+        float cosAngle = cos(rotationAngle);
+        float sinAngle = sin(rotationAngle);
+
+        // 2D rotation matrix.
+        mat2 rotation = mat2(
+            cosAngle,  sinAngle,
+        -sinAngle,  cosAngle
+        );
+
         for (int i = 0; i < poissonSampleCount; ++i)
         {
-            // Generate deterministic rotation.
-            float rotationAngle =
-                getPoissonRotationAngle(gl_FragCoord.xy);
-
-            float cosAngle = cos(rotationAngle);
-            float sinAngle = sin(rotationAngle);
-
-            // 2D rotation matrix.
-            mat2 rotation = mat2(
-                cosAngle,  sinAngle,
-            -sinAngle,  cosAngle
-            );
-
             // Rotate Poisson sample position.
             vec2 rotatedSample =
                 rotation * DIR_POISSON_DISK[i];
@@ -594,4 +617,63 @@ vec2 ParallaxMapping(vec2 uv, vec3 v){
     float before = textureLod(parallaxDepthMap, prev, 0.0).r - curDepth + layerDepth;
     float w = after / (after - before);
     return prev * w + cur * (1.0 - w);
+}
+
+// Returns a distinct color for each cascade.
+vec3 cascadeDebugColorForLayer(int layer)
+{
+    if (layer == 0)
+        return vec3(0.10, 0.35, 1.00); // Blue
+
+    if (layer == 1)
+        return vec3(0.10, 0.85, 0.35); // Green
+
+    if (layer == 2)
+        return vec3(1.00, 0.72, 0.10); // Yellow
+
+    return vec3(0.75, 0.25, 1.00);     // Purple
+}
+
+// Determines the selected cascade using camera-space depth.
+vec3 getCascadeDebugColor(float depthValue)
+{
+    // Outside directional shadow coverage.
+    if (depthValue >= farPlane)
+        return vec3(0.12);
+
+    for (int i = 0; i < dirShadowCascadeCount - 1; ++i)
+    {
+        float split = cascadePlaneDistances[i];
+        float halfWidth = cascadeBlendHalfWidths[i];
+
+        float blendStart = split - halfWidth;
+        float blendEnd = split + halfWidth;
+
+        // Visualize the overlapping cascade region.
+        if (
+            halfWidth > 0.0 &&
+            depthValue >= blendStart &&
+            depthValue <= blendEnd
+        )
+        {
+            float blendWeight = smoothstep(
+                blendStart,
+                blendEnd,
+                depthValue
+            );
+
+            return mix(
+                cascadeDebugColorForLayer(i),
+                cascadeDebugColorForLayer(i + 1),
+                blendWeight
+            );
+        }
+
+        if (depthValue < split)
+            return cascadeDebugColorForLayer(i);
+    }
+
+    return cascadeDebugColorForLayer(
+        dirShadowCascadeCount - 1
+    );
 }

@@ -168,7 +168,7 @@ void confScene() {
 		t.position = glm::vec3(-3.0f, 3.0f, -6.0f);
 		t.scale = glm::vec3(0.6f, 0.6f, 0.6f);
 		//t.rotation = glm::vec3(-90.0f, 0.0f, 90.0f);
-	} 
+	}
 
 	Plane plane(150, false);
 	placeholderMat.diff = planetxt.ID;
