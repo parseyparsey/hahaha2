@@ -193,9 +193,9 @@ void confScene() {
 
 	Material &rust_mat = scene.addMaterial(placeholderMat);
 	GameObject &rust = scene.addObject("rust", &sphereMesh, &rust_mat);
-	rust.transform.position = glm::vec3(-1.0f, 1.0f, 26.0f);
+	rust.transform.position = glm::vec3(-1.0f, -6.4f, 26.0f);
 	rust.transform.scale = glm::vec3(0.6f, 0.6f, 0.6f);
-	placeholderMat.model = ShadingModel::BLINNPHONG;
+	placeholderMat.model = ShadingModel::BLINNPHONG; 
 
 	std::vector<std::string> faces{
 		"textures/skybox01/right.jpg", "textures/skybox01/left.jpg",

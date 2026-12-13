@@ -125,7 +125,8 @@ float calcSpotShadow(int i, vec3 fragPos, vec3 normal,vec3 lightDir);
 float CalcPointShadow(int i, vec3 fragPos, vec3 lightPos, vec3 normal);
 vec2 ParallaxMapping(vec2 uv, vec3 v);
 
-//DEBUG FUNCTIONS
+//CSM DEBUG FUNCTIONS
+uniform bool dirShadowCascadeDebug;
 vec3 cascadeDebugColorForLayer(int layer);
 vec3 getCascadeDebugColor(float depthValue);
 
@@ -134,7 +135,6 @@ uniform float farPlane;
 uniform int dirShadowPcfRadius;
 uniform int dirShadowPcfMode;
 uniform int dirShadowAdaptivePcf;
-uniform bool dirShadowCascadeDebug;
 uniform float cascadePlaneDistances[3];
 uniform float cascadeBlendHalfWidths[3];
 uniform sampler2DArrayShadow dirShadowMapArray;
@@ -333,13 +333,15 @@ float sampleDirShadowCascade(Surface s, int layer, vec3 lightDirection, out bool
 
     float currentDepth = projCoords.z;
 
-    vec3 normal = normalize(s.N);
-    vec3 lightDir = lightDirection;
+    vec3 normal = normalize(s.Ng);
+    vec3 lightDir = normalize(-lightDirection);
 
     float bias = max(
         0.05 * (1.0 - dot(normal, lightDir)),
         0.005
     );
+
+    //float bias = 0.0;
 
     const float biasModifier = 0.5;
 

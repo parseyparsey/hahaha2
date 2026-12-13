@@ -33,8 +33,8 @@ private:
 
 	int m_height, m_width;
 
-	int m_dirShadowMapSize = 4096; // 2048;
-	static constexpr int m_pointShadowMapSize = 2048;
+	int m_dirShadowMapSize = 2048;
+	static constexpr int m_pointShadowMapSize = 4096;
 	static constexpr int m_spotShadowMapSize = 2048;
 
 	static constexpr int MAX_POINT_SHADOW = 1;
@@ -56,7 +56,7 @@ private:
 	int m_shadowCascadeNum = 4;
 	float m_shadowCascadeBlendFactor = 0.5;
 	std::vector<float> m_shadowCascadeLevels;
-	int m_dirShadowPcfRadius = 3;
+	int m_dirShadowPcfRadius = 1;  
 	int m_dirShadowPcfMode = 1;
 	int m_dirShadowAdaptivePcf = 1; 
 	//----------
